@@ -1,0 +1,106 @@
+name: Loop Proof
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    name: Loop Proof evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify proof for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json, os, re, sys, urllib.request, urllib.parse
+          
+          def require(ok, message):
+              if not ok:
+                  raise ValueError(message)
+          
+          def proof(pr, api):
+              body = (pr.get('body') or '').replace('\r','')
+              blocks = re.findall(r'(?ms)^~~~loop-proof\n(.*?)\n~~~[ \t]*$', body)
+              require(len(blocks)==1, 'Supply one loop-proof block per .github/LOOP_PROOF.md')
+              data = json.loads(blocks[0])
+              require(type(data) is dict, 'Expected an object')
+              def field(name):
+                  v = data.get(name)
+                  require(isinstance(v,str) and len(v.strip()) >= 8 and
+                          not re.search(r'(?i)\b(todo|tbd|placeholder|example)\b',v), 'Missing or invalid '+name)
+                  return v
+              for k in ('source','outcome','verification','risk'):
+                  field(k)
+              sha = pr['head']['sha']
+              require(data.get('head')==sha, 'Refresh proof for current head')
+              kind = data.get('kind')
+              require(kind in ('change','fix'), 'Use change or fix')
+              if re.search(r'(?i)\b(fix(?:es|ed)?|bug|regression|hotfix|repair|revert)\b',pr['title']):
+                  require(kind=='fix','Correction requires fix proof')
+              if kind=='change':
+                  field('acceptance')
+                  return
+              for k in ('cause','escape','expected_failure','prevention'):
+                  field(k)
+              check = field('test')
+              require(re.fullmatch(r'[\w./-]+',check) and not check.startswith('/') and
+                      all(s not in ('','.','..') for s in check.split('/')), 'Invalid test path')
+              runs = []
+              for k, result in [('red','failure'),('green','success')]:
+                  n = data.get(k)
+                  require(type(n) is int and n>0, 'Supply workflow run ID for '+k)
+                  run = api('actions/runs/'+str(n))
+                  require(run['conclusion']==result and run['status']=='completed','Wrong run result for '+k)
+                  require(run['name']!='Loop Proof','Use a separate regression suite')
+                  runs.append(run)
+              red,green = runs
+              require(green['head_sha']==sha and red['head_sha']!=sha,'Wrong tested revisions')
+              require(red['workflow_id']==green['workflow_id'] and red['created_at']<green['created_at'],
+                      'Need same suite in red then green order')
+              old = red['head_sha']
+              require(api('compare/'+old+'...'+sha)['status']=='ahead','Red must be an ancestor of green')
+              def blob(ref):
+                  item = api('contents/'+urllib.parse.quote(check)+'?ref='+ref)
+                  require(item['type']=='file' and item['size']>0,'Missing retained test')
+                  return item['sha']
+              require(blob(old)==blob(sha),'Keep the regression check unchanged across both runs')
+          
+          def selftest():
+              row = dict(source='source record',outcome='expected outcome',verification='verified result',
+                         risk='remaining risk',head='b',kind='fix',cause='root cause',escape='missing check',
+                         expected_failure='incorrect value',prevention='input validation',test='tests/test_input.py',red=1,green=2)
+              def fake(path):
+                  if path.startswith('actions/'):
+                      n=int(path[-1])
+                      return dict(status='completed',conclusion='failure' if n==1 else 'success',name='Tests',
+                                  head_sha='a' if n==1 else 'b',workflow_id=5,created_at=str(n))
+                  if path.startswith('compare/'):
+                      return {'status':'ahead'}
+                  return dict(type='file',size=42,sha='same')
+              def run(d):
+                  proof(dict(body='~~~loop-proof\n'+json.dumps(d)+'\n~~~',title='Fix input',head={'sha':'b'}),fake)
+              for change in [dict(red=None),dict(head='stale'),dict(red=2),dict(kind='change'),dict(test='../escape.py')]:
+                  try:
+                      run({**row,**change})
+                  except ValueError:
+                      continue
+                  raise AssertionError('Invalid proof escaped')
+              run(row)
+          
+          if __name__=='__main__':
+              selftest()
+              if sys.argv[1:]==['--self-test']:
+                  print('Five negative controls and positive control passed')
+                  sys.exit()
+              def api(path):
+                  url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path
+                  req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']})
+                  with urllib.request.urlopen(req,timeout=20) as response:
+                      return json.load(response)
+              with open(os.environ['GITHUB_EVENT_PATH']) as f:
+                  proof(json.load(f)['pull_request'],api)
+              print('Evidence checks passed. Independently inspect failure cause and real outcome before approval.')

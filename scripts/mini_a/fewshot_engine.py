@@ -370,7 +370,10 @@ def resolve_examples(target: dict, teaching: List[dict], base: Path = DEFAULT_BA
     for record in teaching:
         review_path = normalise_path(record.get("source_path"), base)
         review_sha = str(record.get("source_sha256") or "").lower()
-        if not record.get("reader_example_eligible"):
+        if (record.get("reader_example_eligible") is not True
+                or record.get("approval_basis") != "explicit-review-v1"
+                or record.get("review_disposition") != "approved"
+                or record.get("audit_hold")):
             continue
         if resolve_job(record, register, points, located_jobs, base)["job_ref"] != target_job:
             continue
@@ -447,6 +450,7 @@ def select_unseen_notes(notes: List[dict], base: Path, teaching: List[dict], exc
         if note.get("path"):
             source_counts[note["path"]] = source_counts.get(note["path"], 0) + 1
     candidates = []
+    seen = set()
     for row in build_case_rows(notes, base):
         path = Path(row["absolute_path"])
         if not row["lee_tags"] or not row["source_path"] or source_counts[row["source_path"]] != 1:
@@ -454,8 +458,10 @@ def select_unseen_notes(notes: List[dict], base: Path, teaching: List[dict], exc
         if normalise_path(row["source_path"], base) in review_paths or not path.exists() or not is_photo(path):
             continue
         sha = sha256_of(path)
-        if sha in excluded or sha in review_shas:
+        if sha in excluded or sha in review_shas or sha in seen:
             continue
+        seen.add(sha)
+        row["holdout_unit"] = "photo"
         row["source_sha256"] = sha
         candidates.append(row)
     random.Random(seed).shuffle(candidates)
@@ -540,7 +546,7 @@ def run_test_small(base: Path, teaching_path: Path, excluded_path: Path, notes_p
         })
     baseline = {"run_id": run.name, **run_keyword_baseline(results, load_photo_ledger(ledger_path))}
     manifest = {
-        "run_id": run.name, "mode": "test-small", "seed": FIXED_TEST_SEED, "requested_count": 10,
+        "run_id": run.name, "mode": "test-small", "holdout_unit": "photo", "site_isolation_verified": False, "seed": FIXED_TEST_SEED, "requested_count": 10,
         "selected_case_ids": [row["case_id"] for row in results], "teaching_file_id": teaching_path.name,
         "input_file_hashes": {"notes": file_digest(notes_path), "teaching": file_digest(teaching_path), "ledger": file_digest(ledger_path)},
         "exclusion_file_hash": file_digest(excluded_path), "withheld": "Approved-review photos and excluded photos were withheld.",

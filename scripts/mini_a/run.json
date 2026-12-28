@@ -1,0 +1,34 @@
+{
+  "run_id": "trial",
+  "model_version": "synthetic",
+  "prompt_version": "p1",
+  "grader_version": "g1",
+  "split": "dev",
+  "manifest_sha256": "b97fbe9b9747d19712fcd6c7abbf1c21c48cbc030a28b944d0f911032c471e01",
+  "grades": [
+    {
+      "photo_type": true,
+      "observations": false,
+      "advice": false,
+      "advice_given_facts": true,
+      "report_given_decision": true,
+      "uncertainty": true,
+      "serious_miss": true,
+      "unsupported_claim": false,
+      "case_id": "1",
+      "serious_present": true
+    },
+    {
+      "photo_type": true,
+      "observations": true,
+      "advice": true,
+      "advice_given_facts": true,
+      "report_given_decision": true,
+      "uncertainty": true,
+      "serious_miss": false,
+      "unsupported_claim": false,
+      "case_id": "2",
+      "serious_present": false
+    }
+  ]
+}

@@ -20,10 +20,10 @@ class FewshotPipelineTests(unittest.TestCase):
         self.excluded = self.root / "excluded.jsonl"
         self.excluded.write_text('{"sha":"a"}\n{"sha256":"b"}\n')
         self.teaching = [
-            {"teaching_id": "lee-review-20260801:photo-01", "job_ref": "1000-26", "source_path": "review-a.jpg", "source_sha256": "ra", "approved_summary": "roof edge", "reader_example_eligible": True},
-            {"teaching_id": "lee-review-20260801:photo-02", "job_ref": "1000-26", "source_path": "review-a.jpg", "source_sha256": "other", "approved_summary": "repeat path", "reader_example_eligible": True},
-            {"teaching_id": "lee-review-20260801:photo-03", "job_ref": "1000-26", "source_path": "second.jpg", "source_sha256": "ra", "approved_summary": "repeat hash", "reader_example_eligible": True},
-            {"teaching_id": "lee-review-20260801:photo-04", "job_ref": "2000-26", "source_path": "review-b.jpg", "source_sha256": "rb", "approved_summary": "other roof", "reader_example_eligible": True},
+            {"teaching_id": "lee-review-20260801:photo-01", "job_ref": "1000-26", "source_path": "review-a.jpg", "source_sha256": "ra", "approved_summary": "roof edge", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
+            {"teaching_id": "lee-review-20260801:photo-02", "job_ref": "1000-26", "source_path": "review-a.jpg", "source_sha256": "other", "approved_summary": "repeat path", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
+            {"teaching_id": "lee-review-20260801:photo-03", "job_ref": "1000-26", "source_path": "second.jpg", "source_sha256": "ra", "approved_summary": "repeat hash", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
+            {"teaching_id": "lee-review-20260801:photo-04", "job_ref": "2000-26", "source_path": "review-b.jpg", "source_sha256": "rb", "approved_summary": "other roof", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
         ]
 
     def tearDown(self):
@@ -47,6 +47,7 @@ class FewshotPipelineTests(unittest.TestCase):
                 "extracted_fields": {
                     "record_type": "approved_photo_teaching",
                     "photo_number": number,
+                    "review_disposition": "approved",
                     "photo_path": str(photo),
                     "job_ref": "1000-26",
                     "approved_summary": f"summary {number}",
@@ -79,6 +80,8 @@ class FewshotPipelineTests(unittest.TestCase):
 
     def test_04_repeat_path_or_hash_stays_but_is_ineligible(self):
         reviews = self.complete_reviews()
+        for review in reviews[1:3]:
+            review["extracted_fields"]["approved_summary"] = "summary 1"
         first_path = reviews[0]["extracted_fields"]["photo_path"]
         reviews[1]["extracted_fields"]["photo_path"] = first_path
         twin = self.make_photo("twin-of-review-1.jpg", b"photo-1")
@@ -216,7 +219,7 @@ class FewshotPipelineTests(unittest.TestCase):
         teaching = [{
             "teaching_id": "lee-review-20260801:photo-01", "job_ref": "1000-26",
             "source_path": str(photo), "source_sha256": "not-the-real-hash",
-            "approved_summary": "roof edge", "reader_example_eligible": True,
+            "approved_summary": "roof edge", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True,
         }]
         note = {"source_id": "n1", "path": photo.name, "tags": ["sedum"]}
         with self.assertRaises(engine.RunLimitError):
@@ -242,7 +245,7 @@ class FewshotPipelineTests(unittest.TestCase):
         return [{
             "teaching_id": "lee-review-20260801:photo-01", "job_ref": job,
             "source_path": "review-a.jpg", "source_sha256": "ra",
-            "approved_summary": "roof edge", "reader_example_eligible": True,
+            "approved_summary": "roof edge", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True,
         }]
 
     def test_19_unknown_job_still_reads_and_two_lanes_give_it_an_example(self):
@@ -390,9 +393,9 @@ class FewshotPipelineTests(unittest.TestCase):
         photo = self.make_photo("self.jpg", b"self")
         teaching = [
             {"teaching_id": "same-path", "job_ref": None, "source_path": str(photo),
-             "source_sha256": "different-hash", "approved_summary": "x", "reader_example_eligible": True},
+             "source_sha256": "different-hash", "approved_summary": "x", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
             {"teaching_id": "same-hash", "job_ref": None, "source_path": str(self.root / "twin.jpg"),
-             "source_sha256": "shared-hash", "approved_summary": "x", "reader_example_eligible": True},
+             "source_sha256": "shared-hash", "approved_summary": "x", "review_disposition": "approved", "approval_basis": "explicit-review-v1", "reader_example_eligible": True},
         ]
         register = {
             str(photo): {"path": str(photo), "job_ref": "1000-26", "method": "album", "confidence": "high"},

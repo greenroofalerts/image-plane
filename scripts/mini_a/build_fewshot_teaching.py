@@ -48,7 +48,14 @@ def observation_fields(row: dict) -> dict:
     if not isinstance(content, dict):
         content = {}
     outer = {key: value for key, value in row.items() if value is not None and key != "extracted_fields"}
-    return {**content, **outer}
+    merged = {**content, **outer}
+    # A conflicting wrapper must not overwrite the original review.
+    states = [item["review_disposition"] for item in (content, row)
+              if "review_disposition" in item]
+    merged["approval_basis"] = "explicit-review-v1" if (
+        states and all(state == "approved" for state in states)
+    ) else None
+    return merged
 
 
 def photo_path_of(row: dict) -> str | None:
@@ -85,7 +92,7 @@ def build_teaching_records(observations: list[dict], excluded_hashes: set[str]) 
     seen_paths = set()
     seen_hashes = set()
     for raw in validate_photo_reviews(observations):
-        row = observation_fields(raw)
+        row = raw
         source_path = photo_path_of(row)
         photo_file = Path(str(source_path)).expanduser()
         if not photo_file.is_file():
@@ -97,7 +104,10 @@ def build_teaching_records(observations: list[dict], excluded_hashes: set[str]) 
         path_key = str(photo_file.resolve())
         sha_key = source_sha.lower()
         eligible = (
-            job_ref is not None
+            row["approval_basis"] is not None
+            and isinstance(row["approved_summary"], str)
+            and bool(row["approved_summary"].strip())
+            and job_ref is not None
             and path_key not in seen_paths
             and sha_key not in seen_hashes
             and sha_key not in excluded_hashes
@@ -114,8 +124,21 @@ def build_teaching_records(observations: list[dict], excluded_hashes: set[str]) 
             "approved_summary": row["approved_summary"],
             "prior_engine_labels": row.get("prior_engine_labels") or row.get("engine_labels") or [],
             "reader_example_eligible": eligible,
-            "review_disposition": row.get("review_disposition") or "approved",
+            "review_disposition": row.get("review_disposition"),
+            "approval_basis": row["approval_basis"],
         })
+    # Compare the full batch before releasing even the first example.
+    signatures = {}
+    for record in records:
+        signature = (str(record["approved_summary"]).strip(), record["job_ref"],
+                     record["approval_basis"])
+        signatures.setdefault(record["source_sha256"], set()).add(signature)
+    for record in records:
+        if len(signatures[record["source_sha256"]]) > 1:
+            record["reader_example_eligible"] = False
+            record["audit_hold"] = "competing reviews"
+        elif not record["approval_basis"]:
+            record["audit_hold"] = "approval unresolved or denied"
     return records
 
 
@@ -132,7 +155,7 @@ def main() -> None:
     records = build_teaching_records(observations, load_excluded_hashes(args.excluded))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(records, indent=2))
-    print(f"Wrote {len(records)} approved teaching records to {args.output}")
+    print(f"Wrote {len(records)} review records (including holds) to {args.output}")
 
 
 if __name__ == "__main__":

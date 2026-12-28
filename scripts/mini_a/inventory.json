@@ -1,0 +1,50 @@
+[
+  {
+    "case_id": "0",
+    "site_id": "roof0",
+    "photo_hashes": [
+      "image0"
+    ],
+    "sequence_ids": [
+      "sequence0"
+    ],
+    "split": "teach",
+    "reference_version": "v1"
+  },
+  {
+    "case_id": "1",
+    "site_id": "roof1",
+    "photo_hashes": [
+      "image1"
+    ],
+    "sequence_ids": [
+      "sequence1"
+    ],
+    "split": "dev",
+    "reference_version": "v1"
+  },
+  {
+    "case_id": "2",
+    "site_id": "roof2",
+    "photo_hashes": [
+      "image2"
+    ],
+    "sequence_ids": [
+      "sequence2"
+    ],
+    "split": "dev",
+    "reference_version": "v1"
+  },
+  {
+    "case_id": "3",
+    "site_id": "roof3",
+    "photo_hashes": [
+      "image3"
+    ],
+    "sequence_ids": [
+      "sequence3"
+    ],
+    "split": "sealed",
+    "reference_version": "v1"
+  }
+]

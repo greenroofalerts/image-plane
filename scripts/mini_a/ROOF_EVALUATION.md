@@ -74,3 +74,13 @@ to compare. Exact field differences are reported separately. Open duties
 are compared as sets. A positive bounded result requires an original
 transfer error and no remaining errors in either development answer.
 Never treat it as proof of causation, generalisation or release readiness.
+
+## Resume one historical visit
+
+Use python3 visit_resume.py with no arguments for the starting check. Supply a private local packet path to resume and --digest with a previously retained reference digest for saved comparisons. HOLD exits 2. FREEZE and REVIEW are manual review points only. The command reads the supplied evidence anew each time. It never stores customer data or launches a worker.
+
+Each teaching source and paired case needs identity.source equal to image_plane, allocation as an existing allocation receipt ID, billable_event matching the dated event ID, same_site_review referencing the canonical sister_refs and same-roof review, and ladder_trace referencing actual shared ladder invocation. These are packet fields. Do not change source manifests. Never backfill invented IDs. Older packets without receipts stay held. The two development sites must be distinct even within the same split. Return visits belong in a separate prior-history exercise.
+
+Check receipts against original records independently. Strings can be fabricated. The tool checks internal consistency only. A missing portal link is irrelevant to this test. Portal issue 5 correction 8180713027 supersedes 8180392065.
+
+Run python3 -m unittest -q from this directory including test_visit_resume. Use lesson_replay.py demo --example only for synthetic schema inspection. Do not use sample outputs as a baseline.

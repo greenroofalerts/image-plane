@@ -11,7 +11,9 @@ def example():
                               reference_version='key1'))
     for row in inventory[:3]:
         i = row['case_id']
-        row.update(event='visit'+i, identity=dict(receipt='id'+i, site=row['site_id'],
+        row.update(event='visit'+i, identity=dict(source='image_plane', allocation='alloc'+i,
+                   billable_event='visit'+i, same_site_review='links'+i,
+                   ladder_trace='trace'+i, receipt='id'+i, site=row['site_id'],
                    decision='confirmed', confidence='high', authority='clear',
                    lanes=['lane1_job_ref','lane3_project_folders']),
                    duty=dict(receipt='duty'+i, event='visit'+i, open=['report'],

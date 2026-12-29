@@ -90,3 +90,32 @@ class Replay(unittest.TestCase):
         self.p['cases'][1]['case_id']='3'
         with self.assertRaisesRegex(ValueError,'development'):
             roof_eval.freeze_lesson(self.p)
+
+    def test_invalid_lane(self):
+        self.p['inventory'][1]['identity']['lanes'][1]='made_up'
+        with self.assertRaisesRegex(ValueError,'unknown lane'):
+            roof_eval.freeze_lesson(self.p)
+
+    def test_same_event(self):
+        self.p['inventory'][2]['event']='visit1'
+        with self.assertRaisesRegex(ValueError,'repeated event'):
+            roof_eval.freeze_lesson(self.p)
+
+    def test_settled(self):
+        identity=self.p['inventory'][1]['identity']
+        identity.update(authority='settled',lanes=['lane0_settled_answer'],ruling='decision1')
+        self.assertTrue(roof_eval.freeze_lesson(self.p))
+        del identity['ruling']
+        with self.assertRaisesRegex(ValueError,'settled ruling'):
+            roof_eval.freeze_lesson(self.p)
+
+    def test_missing_duty_coverage(self):
+        self.p['inventory'][2]['duty']['coverage']='partial'
+        with self.assertRaisesRegex(ValueError,'hold duty'):
+            roof_eval.freeze_lesson(self.p)
+
+    def test_wrong_scope(self):
+        self.p['cases'][0]['after']['answer']['commercial_scope']='full replacement'
+        r=roof_eval.replay(self.p,roof_eval.freeze_lesson(self.p))
+        self.assertEqual(r['after_errors']['1'],['commercial_scope'])
+        self.assertFalse(r['bounded_improvement'])

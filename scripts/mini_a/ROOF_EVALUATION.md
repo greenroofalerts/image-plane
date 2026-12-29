@@ -28,3 +28,49 @@ For each case use a fixed decision date, the evidence available then and a separ
 * unsupported_claim flags any unsupported factual assertion in the original advice.
 
 Score one run per file with stable model, prompt and grading versions. Keep raw output and grade provenance locally. Compare paired runs on the same cases. No aggregate pass threshold is assumed. These tools check supplied grades and do not generate diagnoses, certify graders, train a model or connect to the portal.
+
+## One correction, two development visits (29 December)
+
+From scripts/mini_a run:
+
+    python3 -m unittest -q test_fewshot_pipeline test_roof_review test_roof_eval test_lesson_replay
+    python3 lesson_replay.py demo
+    python3 lesson_replay.py demo --example
+
+The demo is hand-authored, including both answers. No inference, fitting or
+benefit is implied. It models a draft inferring installed irrigation from an
+estimate. A different case has a dated installation record. A blanket answer
+of unknown would fail that counterexample. Payment alone leaves a promised
+report open. Correct photo type cannot cancel a wrong intervention.
+
+For an offline comparison, keep records local. Use the example as the JSON
+schema. The source is one approved teaching correction with ordered photo
+selection IDs and versioned approval. Keep any additional teaching and
+sealed inventory rows for overlap checks. Use exactly two development rows
+on separate sites. Before seeing predictions, a reviewer sets the key and
+evidence for each, using stable codes agreed for that comparison. Use
+'unknown' for an explicitly unknown finding. Never give the packet to the
+model. Do not include later information in visit evidence. The source and
+two development rows need actual upstream receipts. Supply resolved
+physical site and event IDs, lane names, confidence, authority decision,
+and evidence of the full duty review. Mark coverage complete only after all
+ten checks are accounted for. Keep unavailable or conflicting cases out.
+The site and duty checks validate fields supplied by the caller, not receipt
+authenticity, actual lane independence or live use. Preserve the original
+ladder decisions. Resolve aliases using the existing Image Plane links
+upstream. The original generic freeze function alone does not check receipts.
+
+Remove before and after from each case, then freeze the references:
+
+    python3 lesson_replay.py paired.json
+
+Retain the printed digest separately. For existing matched saved predictions
+only, add before and after back in. Use the same model, instructions, evidence
+and independent grading vocabulary. Record actual lesson IDs retrieved.
+Independently code each saved answer blind to phase. Preserve output IDs,
+versions, grades and reviewer records locally. The tool does not verify
+these controls or grade free text. Pass the original digest with --digest
+to compare. Exact field differences are reported separately. Open duties
+are compared as sets. A positive bounded result requires an original
+transfer error and no remaining errors in either development answer.
+Never treat it as proof of causation, generalisation or release readiness.

@@ -450,6 +450,19 @@ def picture_hashes(path: Path, rotations: bool = True) -> list[str]:
                  str(path), "--out", str(thumbnail)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=False,
             )
+        except FileNotFoundError:
+            # Non-Apple test and replay hosts can decode ordinary JPEGs locally.
+            # Never silently substitute another HEIC conversion on the Minis.
+            if path.suffix.lower() not in {".jpg", ".jpeg"}:
+                return []
+            try:
+                from PIL import ImageOps
+                with Image.open(path) as original:
+                    oriented = ImageOps.exif_transpose(original)
+                    oriented.thumbnail((PICTURE_THUMBNAIL_EDGE,) * 2, _lanczos())
+                    oriented.convert("RGB").save(thumbnail, quality=90)
+            except (OSError, ValueError):
+                return []
         except Exception:
             return []
         if not thumbnail.exists() or thumbnail.stat().st_size == 0:
@@ -503,6 +516,10 @@ def excluded_pictures(path: Path | None) -> dict[str, dict[Any, list[dict[str, A
     return index
 
 
+class UnreadableCandidate(Exception):
+    """An exclusion comparison was required but could not be performed."""
+
+
 def picture_is_excluded(
     folder: Path,
     members: list[dict[str, Any]],
@@ -526,7 +543,7 @@ def picture_is_excluded(
             continue
         values = picture_hashes(path, rotations=False)
         if not values:
-            continue
+            raise UnreadableCandidate
         incoming = values[0]
         for candidate in candidates:
             for recorded in candidate["phash"]:
@@ -680,7 +697,15 @@ def mirror_receipt(
         by_file_hash = any(member["sha256"] in excluded for member in members)
         by_picture_hash = False
         if not by_file_hash:
-            by_picture_hash = picture_is_excluded(source_folder, members, picture_index)
+            try:
+                by_picture_hash = picture_is_excluded(source_folder, members, picture_index)
+            except UnreadableCandidate:
+                result["unresolved"] += 1
+                result["comparison_unavailable"] = result.get("comparison_unavailable", 0) + 1
+                if not check_only and (accepted / safe_id).exists():
+                    archive_generated_folder(accepted / safe_id, quarantine, "comparison-unavailable")
+                    result["quarantined"] += 1
+                continue
         target_root = suppressed if (by_file_hash or by_picture_hash) else accepted
         other_root = accepted if target_root == suppressed else suppressed
 

@@ -538,14 +538,14 @@ def picture_is_excluded(
 IDENTITY_SIDECAR = "identity.json"
 
 
-def write_identity_sidecar(folder: Path, item_id: str, record: dict[str, Any]) -> None:
-    """Write the second identity into the folder the reader opens.
+def identity_fields(item_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    """Build the second identity into the folder the reader opens.
 
     The folder name is an opaque hash, so without this the reader cannot say
     which photo it is holding. The sidecar carries the Photos item ID, the
     original file name and the capture date.
     """
-    sidecar = {
+    return {
         "item_id": item_id,
         "safe_id": record.get("safe_id"),
         "original_filename": record.get("original_filename"),
@@ -554,8 +554,21 @@ def write_identity_sidecar(folder: Path, item_id: str, record: dict[str, Any]) -
             {"relative_path": member.get("relative_path"), "role": member.get("role"), "sha256": member.get("sha256")}
             for member in record.get("members", [])
         ],
-        "written_at": now_utc(),
     }
+
+
+def has_identity(folder: Path, item_id: str, record: dict[str, Any]) -> bool:
+    try:
+        saved = json.loads((folder / IDENTITY_SIDECAR).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(saved, dict) and all(
+        key in saved and saved[key] == value for key, value in identity_fields(item_id, record).items()
+    )
+
+
+def write_identity_sidecar(folder: Path, item_id: str, record: dict[str, Any]) -> None:
+    sidecar = dict(identity_fields(item_id, record), written_at=now_utc())
     path = folder / IDENTITY_SIDECAR
     path.write_text(json.dumps(sidecar, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -685,7 +698,7 @@ def mirror_receipt(
             archive_generated_folder(other_target, quarantine, "route-changed")
         if target.exists():
             matches, _ = validate_members(target, members, ignore={IDENTITY_SIDECAR})
-            if matches:
+            if matches and has_identity(target, item_id, record):
                 result["skipped"] += 1
                 continue
             result["quarantined"] += 1
@@ -718,7 +731,17 @@ def mirror_receipt(
         if result["unresolved"]:
             archive_complete_marker(destination_root, quarantine)
         summary = destination_root / f"summary-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
-        summary.write_text(json.dumps({"created_at": now_utc(), **result}, sort_keys=True) + "\n", encoding="utf-8")
+        for suffix in range(10000):
+            candidate = summary if suffix == 0 else summary.with_name(f"{summary.stem}-{suffix}.json")
+            try:
+                handle = candidate.open("x", encoding="utf-8")
+            except FileExistsError:
+                continue
+            with handle:
+                handle.write(json.dumps({"created_at": now_utc(), **result}, sort_keys=True) + "\n")
+            break
+        else:
+            raise RuntimeError("Too many simultaneous intake summaries")
         complete = destination_root / "COMPLETE"
         if write_complete and result["unresolved"] == 0:
             complete.write_text(now_utc() + "\n", encoding="utf-8")
@@ -752,6 +775,8 @@ def main(argv: list[str] | None = None) -> int:
         result = export_items(args.database, args.root, one=args.one, limit=args.limit)
         print(json.dumps(result, sort_keys=True))
         print(f"Counted by: SELECT ZUUID FROM ZASSET in {args.database}")
+        if result["failed"] or (args.one and result["eligible"] != 1):
+            return 1
     else:
         expected_item_ids = None
         if args.expected_items_file:
@@ -769,8 +794,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(result, sort_keys=True))
         print(f"Counted by: latest receipt records in {args.source_root / 'manifest.jsonl'}")
+        if result["unresolved"]:
+            return 1
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

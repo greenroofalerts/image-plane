@@ -24,15 +24,48 @@ def pid(label):
     out=command('/bin/launchctl','list').stdout
     return next((l.split()[0] for l in out.splitlines() if l.split() and l.split()[-1]==label and l.split()[0].isdigit()),None)
 
+def listeners(table, owner, lookup):
+    ids={owner}
+    for _ in range(4):
+        for line in table.splitlines():
+            fields=line.split()
+            if len(fields)==2 and fields[0].isdigit() and fields[1] in ids:
+                ids.add(fields[0])
+    found=set()
+    for child in sorted(ids)[:12]:
+        for address in lookup(child).splitlines():
+            m=re.fullmatch(r'n(127[.]0[.]0[.]1|\[::1\]|[*]|0[.]0[.]0[.]0):(\d+)',address.strip())
+            if m:
+                found.add(('[::1]' if m[1]=='[::1]' else '127.0.0.1')+':'+m[2])
+    return sorted(found)
+
+
 def ports():
-    p=pid(LABEL)
-    if not p:
-        raise RuntimeError('Image Plane LaunchAgent has no active PID')
-    out=command('/usr/sbin/lsof','-nP','-a','-p',p,'-iTCP','-sTCP:LISTEN','-Fn').stdout
-    found=sorted(set(re.findall(r'^n(?:127\.0\.0\.1|\*|0\.0\.0\.0):(\d+)$',out,re.M)))
-    if not found:
-        raise RuntimeError('No IPv4 MCP listener owned by Image Plane PID '+p)
+    owner=pid(LABEL)
+    if not owner:
+        return []
+    table=command('/bin/ps','-axo','pid=,ppid=').stdout
+    def lookup(proc):
+        return command('/usr/sbin/lsof','-nP','-a','-p',proc,'-iTCP','-sTCP:LISTEN','-Fn').stdout
+    found=listeners(table,owner,lookup)
+    notes.append('Image Plane and children, local listeners: '+str(found))
     return found
+
+
+def cabinet(target):
+    path=HOME/'image-plane'/'cabinet'/JOB/'originals'/target['name']
+    if not re.fullmatch(r'IMG_[0-9]{4}[.]jpg',target['name']) or path.resolve()!=path:
+        raise RuntimeError('Invalid target')
+    with path.open('rb') as f:
+        if not 128 < os.fstat(f.fileno()).st_size < 32000000:
+            raise RuntimeError('Unexpected size')
+        data=f.read(32000000)
+    result=photo(data)
+    if not result or result['sha256']!=target['expected']:
+        raise RuntimeError('No exact original match')
+    result['via']='Image Plane cabinet via scoped stdio, not existing service'
+    return result
+
 
 def photo(data):
     if len(data)>32000000:
@@ -130,19 +163,21 @@ async def read(session):
     raise RuntimeError('No supported photo read produced image bytes')
 
 async def probe(port,route):
-    url='http://127.0.0.1:'+port+route
+    url='http://'+port+route
     async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=6) as http:
         transport=sse_client(url,timeout=4) if route=='/sse' else streamable_http_client(url,http_client=http)
         async with transport as streams:
             async with ClientSession(*streams[:2]) as session:
                 return await read(session)
 
-async def discover():
+async def discover(allowed):
     for port in ports()[:3]:
         for route in ('/mcp','/mcp/','/sse'):
             try:
                 proof=await asyncio.wait_for(probe(port,route),9)
-                return port,route,proof
+                if proof['sha256'] in allowed:
+                    return port,route,proof
+                notes.append('Different image returned, not counted')
             except Exception as e:
                 while hasattr(e,'exceptions') and e.exceptions:
                     e=e.exceptions[0]
@@ -158,9 +193,12 @@ async def mini_a_check() -> str:
     stamp='Mini A online '+str(time.time_ns())
     try:
         target=json.loads(Path(__file__).with_suffix('.json').read_text())
+        if target['port']=='cabinet':
+            return stamp+' Image Plane '+json.dumps(cabinet(target),sort_keys=True)
         if target['port'] in ports() and target['route'] in ('/mcp','/mcp/','/sse'):
             result=await asyncio.wait_for(probe(target['port'],target['route']),15)
-            return stamp+' Image Plane '+json.dumps(result,sort_keys=True)
+            if result['sha256']==target['expected']:
+                return stamp+' Image Plane '+json.dumps(result,sort_keys=True)
     except Exception:
         pass
     return stamp+' Image Plane unavailable'
@@ -188,13 +226,32 @@ def install():
     test=str(HOST/'check.py')
     if old.count(test)!=1 or str(HOST/'venv/bin/python') not in old:
         raise RuntimeError('Profile target differs. Preserved.')
-    port,route,proof=asyncio.run(discover())
+    allowed={}
+    for pair in sys.argv[2:]:
+        name,expected=pair.split('=')
+        if not re.fullmatch(r'IMG_[0-9]{4}[.]jpg',name) or not re.fullmatch('[a-f0-9]{64}',expected):
+            raise RuntimeError('Invalid photo reference')
+        allowed[expected]=name
+    try:
+        port,route,proof=asyncio.run(asyncio.wait_for(discover(allowed),25))
+        target=dict(port=port,route=route,expected=proof["sha256"])
+    except (RuntimeError, asyncio.TimeoutError):
+        print('Existing HTTP MCP read unproven.',*notes,sep='\n')
+        for expected,name in allowed.items():
+            target=dict(port='cabinet',name=name,expected=expected)
+            try:
+                proof=cabinet(target)
+                break
+            except (OSError,RuntimeError):
+                continue
+        else:
+            raise RuntimeError('No matching original. No tunnel change.')
     script=HOST/'image_plane_proof.py'
     backup=PROFILE.with_suffix('.before-photo')
     if backup.exists() or script.exists():
         raise RuntimeError('Existing bridge files preserved')
     script.write_bytes(Path(__file__).read_bytes())
-    script.with_suffix('.json').write_text(json.dumps(dict(port=port,route=route)))
+    script.with_suffix('.json').write_text(json.dumps(target))
     try:
         asyncio.run(asyncio.wait_for(verify(script,proof),30))
     except BaseException:
@@ -218,7 +275,7 @@ def install():
     print('Tunnel restarted. Remote confirmation pending.',json.dumps(proof),flush=True)
 
 if __name__=='__main__':
-    if sys.argv[1:]==['install']:
+    if sys.argv[1:2]==['install']:
         try:
             install()
         except Exception as e:
